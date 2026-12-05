@@ -1,0 +1,134 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and attach installers to (e.g. v1.0.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - name: Resolve tag and version
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.meta.outputs.tag }}
+
+      - name: Ensure packaging tools are available
+        run: |
+          if [ ! -x Tools/package-release.sh ]; then
+            git fetch origin main --depth=1
+            git checkout origin/main -- Tools/package-release.sh Tools/render-dmg-bg.swift
+            chmod +x Tools/package-release.sh
+          fi
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate project
+        run: xcodegen generate
+
+      - name: Run unit tests (when present)
+        run: |
+          if grep -q "MoonerTests:" project.yml; then
+            xcodebuild -project Mooner.xcodeproj -scheme Mooner \
+              -configuration Debug -derivedDataPath .build/dd \
+              -destination 'platform=macOS' \
+              CODE_SIGN_IDENTITY=- test
+          else
+            echo "MoonerTests target not present in ${{ steps.meta.outputs.tag }}; skipping tests."
+          fi
+
+      - name: Import signing certificate (if configured)
+        id: signing
+        if: ${{ secrets.APPLE_CERTIFICATE_P12 != '' && secrets.APPLE_SIGNING_IDENTITY != '' }}
+        env:
+          APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          KEYCHAIN_PATH="$RUNNER_TEMP/release-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 16)"
+          CERT_PATH="$RUNNER_TEMP/certificate.p12"
+
+          printf '%s' "$APPLE_CERTIFICATE_P12" | base64 --decode > "$CERT_PATH"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
+          echo "configured=true" >> "$GITHUB_OUTPUT"
+          rm -f "$CERT_PATH"
+
+      - name: Package DMG, ZIP, and checksums
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY || '-' }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID || '' }}
+          APPLE_ID: ${{ secrets.APPLE_ID || '' }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD || '' }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID || '' }}
+          APPLE_NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER || '' }}
+          APPLE_NOTARY_KEY_P8: ${{ secrets.APPLE_NOTARY_KEY_P8 || '' }}
+        run: |
+          ARGS=(
+            --version "${{ steps.meta.outputs.version }}"
+            --output-dir .build/release
+            --skip-xcodegen
+          )
+          if [ -n "$APPLE_NOTARY_KEY_P8" ] && [ -n "$APPLE_NOTARY_KEY_ID" ] && [ -n "$APPLE_NOTARY_ISSUER" ]; then
+            KEY_FILE="$RUNNER_TEMP/AuthKey.p8"
+            printf '%s' "$APPLE_NOTARY_KEY_P8" > "$KEY_FILE"
+            export APPLE_NOTARY_KEY_PATH="$KEY_FILE"
+            ARGS+=(--notarize)
+          elif [ "${{ steps.signing.outputs.configured }}" = "true" ] && [ -n "$APPLE_ID" ] && [ -n "$APPLE_APP_PASSWORD" ] && [ -n "$APPLE_TEAM_ID" ]; then
+            ARGS+=(--notarize)
+          fi
+          ./Tools/package-release.sh "${ARGS[@]}"
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mooner-${{ steps.meta.outputs.version }}
+          path: |
+            .build/release/Mooner-${{ steps.meta.outputs.version }}.dmg
+            .build/release/Mooner-${{ steps.meta.outputs.version }}.zip
+            .build/release/Mooner-${{ steps.meta.outputs.version }}-checksums.txt
+
+      - name: Publish to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          VER="${{ steps.meta.outputs.version }}"
+          FILES=(
+            ".build/release/Mooner-${VER}.dmg"
+            ".build/release/Mooner-${VER}.zip"
+            ".build/release/Mooner-${VER}-checksums.txt"
+          )
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${FILES[@]}" --clobber
+          else
+            gh release create "$TAG" "${FILES[@]}" \
+              --title "Mooner ${VER}" \
+              --generate-notes
+          fi

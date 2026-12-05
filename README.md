@@ -24,13 +24,29 @@ A live moon phase widget for your Mac desktop. Three sizes, no internet, no loca
   timeless full moon.
 - **Private by design** — no network requests, no account, no location.
 
-## Requirements
+## Install
+
+Requires macOS 15 or later (Apple Silicon or Intel).
+
+1. Download `Mooner-<version>.dmg` from [GitHub Releases](https://github.com/x429d/Mooner/releases/latest).
+2. Open the disk image and drag **Mooner** into **Applications**.
+3. Open **Mooner** once to register the widget extension, then add the widget:
+   right-click the desktop → **Edit Widgets…** → search **Mooner** → pick Small,
+   Medium or Large. The app can be quit afterwards — the widget keeps living on
+   the desktop.
+
+> Open-source builds from GitHub Releases are ad-hoc signed without Apple
+> notarization. On first launch, macOS Gatekeeper may ask you to confirm: go to
+> **System Settings → Privacy & Security → Open Anyway**, or run
+> `xattr -cr /Applications/Mooner.app`.
+
+## Build from source
+
+Requirements:
 
 - macOS 15 or later
 - Xcode 16 or later (command line tools included)
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`)
-
-## Build & install
 
 ```sh
 xcodegen generate
@@ -46,9 +62,11 @@ own team under *Signing & Capabilities*, or pass one on the command line:
 `xcodebuild … DEVELOPMENT_TEAM=<your team id>`. For a compile-only check
 (CI-style) add `CODE_SIGNING_ALLOWED=NO`.
 
-Then add the widget: right-click the desktop → **Edit Widgets…** → search
-**Mooner** → pick Small, Medium or Large. The app can be quit afterwards —
-the widget keeps living on the desktop.
+To build a universal `.dmg` and `.zip` locally:
+
+```sh
+./Tools/package-release.sh --version 1.0.0
+```
 
 ## Appearance on the desktop
 
