@@ -65,7 +65,7 @@ own team under *Signing & Capabilities*, or pass one on the command line:
 To build a universal `.dmg` and `.zip` locally:
 
 ```sh
-./Tools/package-release.sh --version 1.0.0
+./Tools/package-release.sh --version 1.1.0
 ```
 
 ## Appearance on the desktop

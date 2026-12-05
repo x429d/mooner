@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 — 2026-12-05
 
 ### Added
 
@@ -8,9 +8,17 @@
   invariants across a century of sampled dates, phase-name boundaries,
   snapshot integration, phase-shape geometry and the formatting rules.
 - CI now runs the tests and a Release build in addition to the Debug build.
+- Release packaging (`Tools/package-release.sh`, `Tools/render-dmg-bg.swift`)
+  and automated GitHub Releases workflow (`.github/workflows/release.yml`)
+  producing universal (`arm64` + `x86_64`) `.dmg`, `.zip`, and SHA-256
+  checksums.
 
 ### Changed
 
+- Refined lunar rendering: extended the phase mask past the sunlit limb so
+  terminator blur never darkens the outer edge, added a solid selenian base
+  with cool earthshine and directional bloom.
+- Redesigned Small, Medium, and Large widget layouts with mini forecast discs.
 - Swift 6 language mode with complete concurrency checking
   (`LiveAppIcon` is now a `@MainActor` enum; the widget reload
   auto-reset uses a `Task` instead of `DispatchQueue`).
